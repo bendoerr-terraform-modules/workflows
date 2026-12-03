@@ -60,11 +60,14 @@ on:
           golangci-lint version passed to action-golangci-lint. PINNED on purpose:
           unpinned "latest" let v2.13.0 change lint standards under a green tree
           mid-PR (fargate-on-demand#555, 2026-08-20) and its analysis cache is not
-          keyed by linter version. Default is the last version the org fleet was
-          uniformly green under. REVIEW BY 2026-11-20 or when upgrading
-          deliberately - a pin nobody revisits is the drift it prevents.
+          keyed by linter version. v2.15.0 was measured 2026-12-03 on all 20
+          caller modules, full tree: same findings as v2.12.2, not slower.
+          Drift is checked weekly by .github/workflows/golangci-drift.yml, which
+          opens an issue when upstream is a minor ahead. Callers' configs still
+          say `exhaustive.check: map`; v2.15.0 honours it as an alias, and
+          workflows#40 owns the move to `mapliteral`.
         type: string
-        default: "v2.12.2"
+        default: "v2.15.0"
       allowed-endpoints:
         description: "harden-runner egress allowlist - SPACE-separated host:port (folded > scalar)."
         type: string
