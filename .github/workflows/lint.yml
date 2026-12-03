@@ -193,6 +193,9 @@ jobs:
         with:
           github_token: ${{ github.token }}
           golangci_lint_version: ${{ inputs.golangci_lint_version || 'v2.15.0' }}
+          # Pinned: the action defaults reviewdog to "latest", and reviewdog applies
+          # fail_level/filter_mode. Matches the v0.21.2 action-tflint hard-codes.
+          reviewdog_version: v0.21.2
           reporter: github-pr-review
           fail_level: error
           filter_mode: file
@@ -230,6 +233,9 @@ jobs:
         with:
           github_token: ${{ github.token }}
           golangci_lint_version: ${{ inputs.golangci_lint_version || 'v2.15.0' }}
+          # Pinned: the action defaults reviewdog to "latest", and reviewdog applies
+          # fail_level/filter_mode. Matches the v0.21.2 action-tflint hard-codes.
+          reviewdog_version: v0.21.2
           reporter: github-pr-review
           fail_level: error
           filter_mode: file
