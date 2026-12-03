@@ -1,7 +1,8 @@
 import pathlib
 import unittest
 
-from golangci_drift import (DRIFT_WORKFLOW, PRECONDITION, TITLE_PREFIX,
+from golangci_drift import (DRIFT_WORKFLOW, PINNED_INPUTS, PRECONDITION, TITLE_PREFIX,
+                            coalesce_problems,
                             is_behind, issue_body, issue_title,
                             parse_version, pinned_default, plan_action,
                             select_ours, survivor_and_extras)
@@ -139,6 +140,42 @@ class SurvivorAndExtras(unittest.TestCase):
 
     def test_survivor_none(self):
         self.assertEqual(survivor_and_extras([]), (None, []))
+
+
+COALESCE_OK = """
+on:
+  workflow_call:
+    inputs:
+      golangci_lint_version:
+        type: string
+        default: "v2.15.0"
+jobs:
+  a:
+    steps:
+      - with:
+          golangci_lint_version: ${{ inputs.golangci_lint_version || 'v2.15.0' }}
+"""
+
+
+class Coalesce(unittest.TestCase):
+    def test_coalesce_match_is_clean(self):
+        self.assertEqual(coalesce_problems(COALESCE_OK, ("golangci_lint_version",)), [])
+
+    def test_coalesce_mismatch_is_reported(self):
+        # Planted half-done bump: the default moved, the fallback did not.
+        text = COALESCE_OK.replace("|| 'v2.15.0'", "|| 'v2.12.2'")
+        problems = coalesce_problems(text, ("golangci_lint_version",))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("v2.12.2", problems[0])
+
+    def test_bare_reference_is_reported(self):
+        # An explicit "" from a caller would unpin a bare reference (workflows#27).
+        text = COALESCE_OK.replace(" || 'v2.15.0'", "")
+        self.assertEqual(len(coalesce_problems(text, ("golangci_lint_version",))), 1)
+
+    def test_real_lint_yml_coalesces_every_pinned_input(self):
+        real = pathlib.Path(__file__).resolve().parents[1] / "workflows" / "lint.yml"
+        self.assertEqual(coalesce_problems(real.read_text(), PINNED_INPUTS), [])
 
 
 if __name__ == "__main__":
