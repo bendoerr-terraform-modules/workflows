@@ -110,7 +110,11 @@ permissions:
 jobs:
   tflint:
     runs-on: ubuntu-latest
-    if: ${{ inputs.tflint }}
+    # Pull requests only. The github-pr-review reporter has nowhere to post on a
+    # push: reviewdog exits without reading stdin, tflint dies of SIGPIPE (141),
+    # and action-tflint >= 3bb39a1 correctly propagates that status. Before
+    # 3bb39a1 the job reported reviewdog's 0 on push, so it never linted there.
+    if: ${{ inputs.tflint && github.event_name == 'pull_request' }}
     permissions:
       contents: read
       pull-requests: write
