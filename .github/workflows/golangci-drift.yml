@@ -15,6 +15,10 @@
 # version, to exercise the create/edit/close path on demand. Issues it opens are
 # titled "... [control run]", and a forced run only ever acts on those - it can
 # never close or rename a real drift issue. The unforced cron owns all of them.
+#
+# GitHub disables scheduled workflows in a public repo after 60 days without
+# repository activity. If this job ever stops reporting, check the Actions tab
+# for "This scheduled workflow is disabled" before concluding the pin is current.
 name: golangci-lint pin drift
 
 on:
@@ -30,7 +34,10 @@ on:
 permissions:
   contents: read
 
-# A dispatch overlapping the Monday cron must queue, not race it to a second issue.
+# Never two runs at once, so a dispatch cannot race the cron into a second issue.
+# GitHub keeps ONE pending run per group and cancels an older pending one, so a
+# burst of control dispatches can evict a pending cron run; that week's check is
+# then skipped (next Monday catches up). Do not fire control runs near 13:17 UTC Monday.
 concurrency:
   group: golangci-drift
   cancel-in-progress: false
