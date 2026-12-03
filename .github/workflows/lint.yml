@@ -377,7 +377,7 @@ jobs:
           # `-ignore` matches MESSAGE text, not the rule name, and the wrapper
           # expands this input UNQUOTED, so the pattern must contain no spaces
           # ('.' stands in for them). Reversible; the real fix is
-          # `cache-mode: read` in callers, tracked separately.
+          # `cache-mode: read` in callers: workflows#55.
           actionlint_flags: -ignore no.explicit.cache.access.limit
 
   mdformat:
