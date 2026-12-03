@@ -13,7 +13,8 @@
 #
 # `force_pinned` is a control knob for workflow_dispatch: pretend the pin is this
 # version, to exercise the create/edit/close path on demand. Issues it opens are
-# titled "... [control run]".
+# titled "... [control run]", and a forced run only ever acts on those - it can
+# never close or rename a real drift issue. The unforced cron owns all of them.
 name: golangci-lint pin drift
 
 on:
@@ -22,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       force_pinned:
-        description: "Control knob: pretend the pin is this version (e.g. v2.12.2). Empty = read lint.yml."
+        description: "Control knob: pretend the pin is this version (e.g. v2.12.2). Empty = read lint.yml. A forced run only touches [control run] issues, never a real drift issue."
         type: string
         default: ""
 

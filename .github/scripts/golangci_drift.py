@@ -20,6 +20,7 @@ import yaml
 
 TITLE_PREFIX = "golangci-lint pin drift:"
 DRIFT_WORKFLOW = ".github/workflows/golangci-drift.yml"
+CONTROL_SUFFIX = "[control run]"
 
 PRECONDITION = (
     "Before bumping past the first version that stops RUNNING `exhaustive.check: map`: "
@@ -65,7 +66,7 @@ def is_behind(pinned: tuple, latest: tuple) -> bool:
 
 def issue_title(pinned: str, latest: str, forced: bool = False) -> str:
     title = f"{TITLE_PREFIX} {pinned} → {latest}"
-    return f"{title} [control run]" if forced else title
+    return f"{title} {CONTROL_SUFFIX}" if forced else title
 
 
 def issue_body(pinned: str, latest: str) -> str:
@@ -77,6 +78,19 @@ def issue_body(pinned: str, latest: str) -> str:
         f"Opened by `{DRIFT_WORKFLOW}`. It edits this issue while the pin is behind "
         "and closes it once the pin catches up.",
     ])
+
+
+def select_ours(issues: list[dict], forced: bool) -> list[int]:
+    """Open drift issues this run may act on.
+
+    A forced (control) run only touches `[control run]` issues, so testing the
+    machinery can never close or rename a real drift issue. An unforced run owns
+    every drift issue, which also lets the real cron clean up a leftover control.
+    """
+    ours = [i for i in issues if i["title"].startswith(TITLE_PREFIX)]
+    if forced:
+        ours = [i for i in ours if i["title"].endswith(CONTROL_SUFFIX)]
+    return sorted(i["number"] for i in ours)
 
 
 def plan_action(behind: bool, open_issue_numbers: list[int]) -> tuple[str, int | None]:
@@ -107,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             listed = json.loads(_gh("issue", "list", "--state", "open", "--limit", "1000",
                                     "--json", "number,title"))
-            ours = sorted(i["number"] for i in listed if i["title"].startswith(TITLE_PREFIX))
+            ours = select_ours(listed, bool(forced_pin))
             if len(ours) > 1:
                 print(f"duplicates={ours}", file=sys.stderr)
             action, number = plan_action(behind, ours)

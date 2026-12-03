@@ -3,7 +3,8 @@ import unittest
 
 from golangci_drift import (DRIFT_WORKFLOW, PRECONDITION, TITLE_PREFIX,
                             is_behind, issue_body, issue_title,
-                            parse_version, pinned_default, plan_action)
+                            parse_version, pinned_default, plan_action,
+                            select_ours)
 
 LINT = """
 on:
@@ -101,6 +102,23 @@ class PlanAction(unittest.TestCase):
 
     def test_plan_action_closes_stale(self):
         self.assertEqual(plan_action(False, [7]), ("close", 7))
+
+
+ISSUES = [
+    {"number": 5, "title": "golangci-lint pin drift: v2.15.0 → v2.16.0"},
+    {"number": 8, "title": "golangci-lint pin drift: v2.12.2 → v2.16.0 [control run]"},
+    {"number": 9, "title": "unrelated issue"},
+]
+
+
+class SelectOurs(unittest.TestCase):
+    def test_forced_run_touches_only_control_issues(self):
+        # A control dispatch must never close or rename a real drift issue.
+        self.assertEqual(select_ours(ISSUES, forced=True), [8])
+
+    def test_unforced_run_sees_every_drift_issue(self):
+        # The real cron owns all of them, so it also cleans up a leftover control issue.
+        self.assertEqual(select_ours(ISSUES, forced=False), [5, 8])
 
 
 if __name__ == "__main__":
