@@ -4,7 +4,7 @@ import unittest
 from golangci_drift import (DRIFT_WORKFLOW, PRECONDITION, TITLE_PREFIX,
                             is_behind, issue_body, issue_title,
                             parse_version, pinned_default, plan_action,
-                            select_ours)
+                            select_ours, survivor_and_extras)
 
 LINT = """
 on:
@@ -119,6 +119,26 @@ class SelectOurs(unittest.TestCase):
     def test_unforced_run_sees_every_drift_issue(self):
         # The real cron owns all of them, so it also cleans up a leftover control issue.
         self.assertEqual(select_ours(ISSUES, forced=False), [5, 8])
+
+
+class SurvivorAndExtras(unittest.TestCase):
+    def test_survivor_prefers_real_issue_over_lower_control(self):
+        # Control #3 must not be renamed into the real issue while real #5 is left open beside it.
+        issues = [
+            {"number": 3, "title": "golangci-lint pin drift: v2.12.2 → v2.16.0 [control run]"},
+            {"number": 5, "title": "golangci-lint pin drift: v2.15.0 → v2.16.0"},
+        ]
+        self.assertEqual(survivor_and_extras(issues), (5, [3]))
+
+    def test_survivor_lowest_when_all_same_kind(self):
+        issues = [
+            {"number": 12, "title": "golangci-lint pin drift: a → b"},
+            {"number": 9, "title": "golangci-lint pin drift: a → b"},
+        ]
+        self.assertEqual(survivor_and_extras(issues), (9, [12]))
+
+    def test_survivor_none(self):
+        self.assertEqual(survivor_and_extras([]), (None, []))
 
 
 if __name__ == "__main__":

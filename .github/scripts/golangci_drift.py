@@ -93,6 +93,19 @@ def select_ours(issues: list[dict], forced: bool) -> list[int]:
     return sorted(i["number"] for i in ours)
 
 
+def survivor_and_extras(issues: list[dict]) -> tuple[int | None, list[int]]:
+    """Pick the one drift issue to keep; the rest are duplicates to close.
+
+    Prefer a real issue over a `[control run]` one, so a leftover control issue
+    is never renamed into the real one while the real one stays open beside it.
+    """
+    if not issues:
+        return None, []
+    real = [i["number"] for i in issues if not i["title"].endswith(CONTROL_SUFFIX)]
+    keep = min(real) if real else min(i["number"] for i in issues)
+    return keep, sorted(i["number"] for i in issues if i["number"] != keep)
+
+
 def plan_action(behind: bool, open_issue_numbers: list[int]) -> tuple[str, int | None]:
     if behind:
         return ("edit", min(open_issue_numbers)) if open_issue_numbers else ("create", None)
@@ -122,9 +135,13 @@ def main(argv: list[str] | None = None) -> int:
             listed = json.loads(_gh("issue", "list", "--state", "open", "--limit", "1000",
                                     "--json", "number,title"))
             ours = select_ours(listed, bool(forced_pin))
-            if len(ours) > 1:
-                print(f"duplicates={ours}", file=sys.stderr)
-            action, number = plan_action(behind, ours)
+            keep, extras = survivor_and_extras([i for i in listed if i["number"] in ours])
+            for dup in extras:
+                _gh("issue", "close", str(dup), "--comment",
+                    f"Duplicate of #{keep}; closed by {DRIFT_WORKFLOW}.")
+            if extras:
+                print(f"closed_duplicates={extras} kept={keep}", file=sys.stderr)
+            action, number = plan_action(behind, [keep] if keep else [])
             title = issue_title(pinned, latest, bool(forced_pin))
             if action == "create":
                 url = _gh("issue", "create", "--title", title, "--body", issue_body(pinned, latest)).strip()

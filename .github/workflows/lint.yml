@@ -59,8 +59,10 @@ on:
         description: >
           golangci-lint version passed to action-golangci-lint. PINNED on purpose:
           unpinned "latest" let v2.13.0 change lint standards under a green tree
-          mid-PR (fargate-on-demand#555, 2026-08-20) and its analysis cache is not
-          keyed by linter version. v2.15.0 was measured 2026-12-03 on all 20
+          mid-PR (fargate-on-demand#555, 2026-08-20). The action's cache key is
+          a go.sum hash, not the linter version, but golangci-lint salts its own
+          analysis cache with its version, so a bump runs cold rather than
+          reusing stale results. v2.15.0 was measured 2026-12-03 on all 20
           caller modules, full tree: same findings as v2.12.2, not slower.
           Drift is checked weekly by .github/workflows/golangci-drift.yml, which
           opens an issue when upstream is a minor ahead. Callers' configs still
