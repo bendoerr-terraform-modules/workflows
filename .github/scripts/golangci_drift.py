@@ -21,6 +21,7 @@ import yaml
 TITLE_PREFIX = "golangci-lint pin drift:"
 DRIFT_WORKFLOW = ".github/workflows/golangci-drift.yml"
 CONTROL_SUFFIX = "[control run]"
+PINNED_INPUTS = ("golangci_lint_version", "tflint_version")
 
 PRECONDITION = (
     "Before bumping past the first version that stops RUNNING `exhaustive.check: map`: "
@@ -58,6 +59,30 @@ def pinned_default(lint_yaml: str) -> str:
     if not node:
         raise KeyError(".".join(path) + " is empty")
     return str(node)
+
+
+def coalesce_problems(lint_yaml: str, inputs: tuple) -> list[str]:
+    """Every reference to a pinned input must fall back to that input's own default.
+
+    `${{ inputs.X }}` alone lets a caller's explicit "" unpin the tool (workflows#27),
+    and `${{ inputs.X || 'v1' }}` whose literal differs from X's `default:` is a
+    half-done bump: the drift job reads `default`, CI runs the fallback.
+    """
+    doc = yaml.safe_load(lint_yaml) or {}
+    declared = (doc.get("on", doc.get(True)) or {}).get("workflow_call", {}).get("inputs", {})
+    problems = []
+    for name in inputs:
+        default = str((declared.get(name) or {}).get("default", ""))
+        refs = re.findall(r"\$\{\{\s*inputs\." + re.escape(name) + r"\b(.*?)\}\}", lint_yaml)
+        if not refs:
+            problems.append(f"{name}: never referenced")
+        for tail in refs:
+            m = re.fullmatch(r"\s*\|\|\s*'([^']*)'\s*", tail)
+            if not m:
+                problems.append(f"{name}: reference without a `|| '<default>'` fallback")
+            elif m[1] != default:
+                problems.append(f"{name}: fallback {m[1]!r} != default {default!r}")
+    return problems
 
 
 def is_behind(pinned: tuple, latest: tuple) -> bool:

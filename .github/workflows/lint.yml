@@ -30,9 +30,13 @@ on:
         type: boolean
         default: true
       tflint_version:
-        description: "tflint version for the tflint job."
+        description: >
+          tflint version for the tflint job. An explicit "" from a caller falls
+          back to this default (it used to mean "latest", workflows#27). The
+          fallback literal at the call site must equal this default;
+          test_golangci_drift.py asserts it.
         type: string
-        default: "v0.49.0"
+        default: "v0.66.0"
       markdownlint_flags:
         description: "Flags for markdownlint."
         type: string
@@ -64,7 +68,10 @@ on:
           analysis cache with its version, so a bump runs cold rather than
           reusing stale results. v2.15.0 was measured 2026-12-03 on all 20
           caller modules, full tree: same findings as v2.12.2, not slower.
-          Drift is checked weekly by .github/workflows/golangci-drift.yml, which
+          An explicit "" from a caller falls back to this default (workflows#27);
+          the fallback literal at both call sites must equal it
+          (test_golangci_drift.py). Drift is checked weekly by
+          .github/workflows/golangci-drift.yml, which
           opens an issue when upstream is a minor ahead. Callers' configs still
           say `exhaustive.check: map`; v2.15.0 honours it as an alias, and
           workflows#40 owns the move to `mapliteral`.
@@ -125,9 +132,17 @@ jobs:
           reporter: github-pr-review
           fail_level: error
           filter_mode: file
-          tflint_version: ${{ inputs.tflint_version }}
+          tflint_version: ${{ inputs.tflint_version || 'v0.66.0' }}
           tflint_init: true
-          flags: --no-module --recursive
+          # ABSOLUTE config path: under --recursive, tflint >= 0.50 resolves a
+          # relative -c inside every module directory and fails in any that lack
+          # one (test/, docs/, examples/), and the root-only --init never
+          # installs the plugin versions sub-dir configs pin. One absolute config
+          # lints every directory with the root ruleset. `--no-module` was
+          # removed in tflint 0.54; `--call-module-type=none` replaces it.
+          # Measured on 12 callers, oldmanbendobot/lint-bench 47132272055.
+          tflint_config: ${{ github.workspace }}/.tflint.hcl
+          flags: --call-module-type=none --recursive
   trivy:
     runs-on: ubuntu-latest
     if: ${{ inputs.trivy }}
@@ -177,7 +192,10 @@ jobs:
         uses: step-security/action-golangci-lint@caa574f1777a15e8c7ca2a8887e59a81b64438eb # v2.10.2
         with:
           github_token: ${{ github.token }}
-          golangci_lint_version: ${{ inputs.golangci_lint_version }}
+          golangci_lint_version: ${{ inputs.golangci_lint_version || 'v2.15.0' }}
+          # Pinned: the action defaults reviewdog to "latest", and reviewdog applies
+          # fail_level/filter_mode. Matches the v0.21.2 action-tflint hard-codes.
+          reviewdog_version: v0.21.2
           reporter: github-pr-review
           fail_level: error
           filter_mode: file
@@ -214,7 +232,10 @@ jobs:
         uses: step-security/action-golangci-lint@caa574f1777a15e8c7ca2a8887e59a81b64438eb # v2.10.2
         with:
           github_token: ${{ github.token }}
-          golangci_lint_version: ${{ inputs.golangci_lint_version }}
+          golangci_lint_version: ${{ inputs.golangci_lint_version || 'v2.15.0' }}
+          # Pinned: the action defaults reviewdog to "latest", and reviewdog applies
+          # fail_level/filter_mode. Matches the v0.21.2 action-tflint hard-codes.
+          reviewdog_version: v0.21.2
           reporter: github-pr-review
           fail_level: error
           filter_mode: file
@@ -357,6 +378,13 @@ jobs:
           reporter: github-pr-review
           fail_level: error
           filter_mode: file
+          # Ignore the kjanat/actionlint 1.17.0 rule `cache-call-unrestricted`
+          # (callers' scorecard job, a reusable call under branch_protection_rule).
+          # `-ignore` matches MESSAGE text, not the rule name, and the wrapper
+          # expands this input UNQUOTED, so the pattern must contain no spaces
+          # ('.' stands in for them). Reversible; the real fix is
+          # `cache-mode: read` in callers: workflows#55.
+          actionlint_flags: -ignore no.explicit.cache.access.limit
 
   mdformat:
     runs-on: ubuntu-latest
