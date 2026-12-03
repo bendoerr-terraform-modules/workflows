@@ -81,6 +81,24 @@ jobs:
         # locally is a proof about a session, not about the file.
         run: cd .github/scripts && python3 -m unittest test_canary_completeness -v
 
+      - name: Unit-test the golangci drift checker
+        run: cd .github/scripts && python3 -m unittest test_golangci_drift -v
+
+      - name: Drift checker dry run
+        # Read-only: reads lint.yml's pin and upstream's latest release, reads no
+        # issues and writes nothing, so contents:read is enough. PR-only so main
+        # pushes do not depend on the upstream API. An outage fails this step on a
+        # PR. It is EVIDENCE, not a gate (continue-on-error): the gate is
+        # test_pinned_default_real_file above, bound to the real lint.yml, so an
+        # upstream API hiccup cannot red an unrelated PR. A failed read still
+        # prints NOT MEASURED in this step's log and never claims "current".
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 .github/scripts/golangci_drift.py --dry-run
+
       - name: Assert canaries still cover every reusable interface
         run: python3 .github/scripts/canary_completeness.py
 

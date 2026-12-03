@@ -1,0 +1,80 @@
+# Weekly golangci-lint pin drift check.
+#
+# lint.yml pins `golangci_lint_version` on purpose (unpinned "latest" changed
+# lint standards under a green tree mid-PR, fargate-on-demand#555). But the pin
+# lives in a workflow_call input default, and dependabot's github-actions
+# ecosystem only sees `uses:` refs, so nothing noticed when upstream moved. The
+# previous safeguard was a "REVIEW BY 2026-11-20" date in a comment; it went 13
+# days unread.
+#
+# This job compares the pinned default with upstream's latest release and keeps
+# exactly ONE issue open while the pin is a minor (or major) behind, closing it
+# once the pin catches up. Logic and tests: .github/scripts/golangci_drift.py.
+#
+# `force_pinned` is a control knob for workflow_dispatch: pretend the pin is this
+# version, to exercise the create/edit/close path on demand. Issues it opens are
+# titled "... [control run]", and a forced run only ever acts on those - it can
+# never close or rename a real drift issue. The unforced cron owns all of them.
+#
+# GitHub disables scheduled workflows in a public repo after 60 days without
+# repository activity. If this job ever stops reporting, check the Actions tab
+# for "This scheduled workflow is disabled" before concluding the pin is current.
+name: golangci-lint pin drift
+
+on:
+  schedule:
+    - cron: "17 13 * * 1"
+  workflow_dispatch:
+    inputs:
+      force_pinned:
+        description: "Control knob: pretend the pin is this version (e.g. v2.12.2). Empty = read lint.yml. A forced run only touches [control run] issues, never a real drift issue."
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# Never two runs at once, so a dispatch cannot race the cron into a second issue.
+# GitHub keeps ONE pending run per group and cancels an older pending one, so a
+# burst of control dispatches can evict a pending cron run; that week's check is
+# then skipped (next Monday catches up). Do not fire control runs near 13:17 UTC Monday.
+concurrency:
+  group: golangci-drift
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    name: golangci-lint pin drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            files.pythonhosted.org:443
+            github.com:443
+            pypi.org:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ensure PyYAML
+        # Runner images ship PyYAML, but do not ASSUME it: probe, then install.
+        run: |
+          python3 -c "import yaml; print('PyYAML', yaml.__version__)" ||
+            python3 -m pip install --break-system-packages pyyaml==6.0.2
+          python3 -c "import yaml"
+
+      - name: Compare pin with upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FORCE_PINNED: ${{ inputs.force_pinned }}
+        run: python3 .github/scripts/golangci_drift.py
