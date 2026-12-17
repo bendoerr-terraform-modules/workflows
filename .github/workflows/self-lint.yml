@@ -104,12 +104,14 @@ jobs:
 
       - name: One harden-runner version
         # egress-selftest.yml tests the version it pins itself. That says something
-        # about the other workflows only while they all pin the same one. The pattern
-        # wants a full SHA, so that it does not match this line.
+        # about the other workflows only while they all pin the same one. Any ref
+        # counts here, so a tag or a short SHA fails too. `[r]` keeps the pattern
+        # from matching this line.
         run: |
-          pins=$(grep -rhoE 'step-security/harden-runner@[0-9a-f]{40}' .github | sort | uniq -c)
+          pins=$(grep -rhoE 'uses: step-security/harden-runne[r]@\S+' .github | sort -u)
           echo "$pins"
-          [ "$(wc -l <<<"$pins")" -eq 1 ] || { echo "::error::harden-runner is pinned to more than one version"; exit 1; }
+          [[ "$pins" =~ ^uses:\ step-security/harden-runner@[0-9a-f]{40}$ ]] ||
+            { echo "::error::harden-runner must be pinned to one full SHA everywhere"; exit 1; }
 
       - name: Assert canaries still cover every reusable interface
         run: python3 .github/scripts/canary_completeness.py

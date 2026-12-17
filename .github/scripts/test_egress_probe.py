@@ -56,6 +56,19 @@ class EgressProbe(unittest.TestCase):
     def test_unlisted_name_reached_is_a_failure(self):
         self.assertEqual(run(name=0)[0], 1)
 
+    def test_unlisted_name_timeout_is_not_measured(self):
+        rc, out, _ = run(name=28)
+        self.assertEqual(rc, 2)
+        self.assertIn("unlisted name: NOT MEASURED (curl 28)", out)
+
+    def test_a_connection_that_failed_later_was_still_a_connection(self):
+        for code in (35, 52, 56, 60):  # TLS, empty reply, reset, certificate
+            with self.subTest(code=code):
+                rc, out, _ = run(name=code)
+                self.assertEqual(rc, 1)
+                self.assertIn("unlisted name: REACHED", out)
+                self.assertEqual(run(ip=code)[0], 1)
+
     def test_a_failure_wins_over_not_measured(self):
         self.assertEqual(run(name=0, ip=28)[0], 1)
 

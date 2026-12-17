@@ -30,5 +30,7 @@ block, so nothing else would show it.
   because its path filter would leave other PRs waiting for it.
 - GitHub picks the cloud, and about one runner in five is AWS. The run warns when it had none. Re-run it before a
   release, as Harden Runner has failed on AWS only.
+- It runs on Linux only. On GitHub's macOS runners, which `codeql.yml` uses for Swift, Harden Runner only audits and
+  never blocks.
 - It doesn't cover a caller's own `allowed-endpoints`. One host there that doesn't resolve makes Harden Runner drop
   the whole block, and the job stays green (step-security/harden-runner#722).
