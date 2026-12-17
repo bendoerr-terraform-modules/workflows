@@ -215,6 +215,10 @@ def check_lost() -> tuple[str | None, str, str]:
                     if isinstance(exc, ValueError):
                         raise ValueError(f"{run['html_url']}: {exc}") from exc
                     raise
+                if run.get("conclusion") == "cancelled" and not dropped:
+                    rows.remove(run)  # cut short, so not a clean one: look at the run before it
+                    queue += [r for r in newest_runs(rows) if r["event"] == run["event"]]
+                    continue
                 read += 1
                 if dropped:
                     lost.append(line)
@@ -249,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
             detail = getattr(exc, "stderr", "") or ""
             print(f"{prefix} NOT MEASURED - {exc} {detail}", file=sys.stderr)
             rc = 2
-    try:  # reading this is free; one pass costs most of a repository's 1,000 an hour
+    try:  # reading this is free; one pass takes about 740 calls
         left = _gh("api", "rate_limit", "--jq",
                    '.resources.core|"\\(.remaining) of \\(.limit)"').strip()
     except subprocess.CalledProcessError:

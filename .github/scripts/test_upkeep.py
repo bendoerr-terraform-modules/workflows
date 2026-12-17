@@ -237,6 +237,18 @@ class CheckLost(unittest.TestCase):
                 self.assertIn("https://example.test/1 ", body)
                 self.assertIn("1 runs in 1 repos", read)
 
+    def test_a_run_cancelled_halfway_is_not_a_clean_one(self):
+        cut = dict(run_row(2, created="2026-12-09T00:00:00Z"), conclusion="cancelled")
+        title, body, read = self.check([run_row(1), cut], {1: zipped(a=REVERT), 2: zipped(a="fine")})
+        self.assertEqual(title, f"{LOST} 1 run(s)")
+        self.assertIn("https://example.test/1 ", body)
+        self.assertIn("1 runs in 1 repos", read)
+
+    def test_a_run_cancelled_halfway_that_lost_its_block_is_reported(self):
+        cut = dict(run_row(1), conclusion="cancelled")
+        _, body, _ = self.check([cut], {1: zipped(a=REVERT)})
+        self.assertIn("https://example.test/1 ", body)
+
     def test_an_empty_log_from_a_run_that_started_is_a_failure_and_names_it(self):
         with self.assertRaisesRegex(ValueError, "https://example.test/1: the log is empty"):
             self.check([run_row(1)], {1: zipped()}, started=1)
