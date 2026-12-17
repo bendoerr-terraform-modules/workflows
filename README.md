@@ -17,3 +17,21 @@ serialised terratest against the nuke. Terratest lanes take this lock as `reader
 `writer`. Place `acquire` after `configure-aws-credentials` and `release` in a step with `if: always()`. Verdicts:
 `0` acquired/released · `1` TIMED OUT (names the holders) · `2` LOCK UNREADABLE (the store failed, not a held lock) ·
 `3` LEASE LOST (the job ran partly unprotected) · `64` USAGE.
+
+## Egress self-test
+
+`egress-selftest.yml` checks on real runners that `egress-policy: block` does what it says: an allowed host answers
+every time, an unlisted host doesn't, and a raw IP address is refused. Harden Runner stays green when it fails to
+block, so nothing else would show it.
+
+- It runs weekly and on every PR that changes a workflow. `self-lint` keeps all Harden Runner pins at one version, so
+  the version it tests is the one callers get.
+- **A red run means that callers' `block` may not hold.** Don't merge or release on it. It isn't a required check,
+  because its path filter would leave other PRs waiting for it.
+- GitHub picks the cloud, and about one runner in five is AWS. The run warns when it had none. Re-run it before a
+  release, as Harden Runner has failed on AWS only.
+- It runs on Linux only. On GitHub's macOS runners, which `codeql.yml` uses for Swift, Harden Runner only audits and
+  never blocks.
+- It can't show a block that was lost in another job. When the lookup of any allowed host fails while a job starts,
+  Harden Runner drops the whole block, and the job stays green (step-security/harden-runner#722).
+- It doesn't test traffic from Docker containers.
