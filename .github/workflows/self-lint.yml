@@ -84,8 +84,8 @@ jobs:
       - name: Unit-test the golangci drift checker
         run: cd .github/scripts && python3 -m unittest test_golangci_drift -v
 
-      - name: Unit-test the egress probe
-        run: cd .github/scripts && python3 -m unittest test_egress_probe -v
+      - name: Unit-test the egress self-test
+        run: cd .github/scripts && python3 -m unittest test_egress_probe test_egress_coverage -v
 
       - name: Drift checker dry run
         # Read-only: reads lint.yml's pin and upstream's latest release, reads no
@@ -101,6 +101,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: python3 .github/scripts/golangci_drift.py --dry-run
+
+      - name: One harden-runner version
+        # egress-selftest.yml tests the version it pins itself. That says something
+        # about the other workflows only while they all pin the same one. The pattern
+        # wants a full SHA, so that it does not match this line.
+        run: |
+          pins=$(grep -rhoE 'step-security/harden-runner@[0-9a-f]{40}' .github | sort | uniq -c)
+          echo "$pins"
+          [ "$(wc -l <<<"$pins")" -eq 1 ] || { echo "::error::harden-runner is pinned to more than one version"; exit 1; }
 
       - name: Assert canaries still cover every reusable interface
         run: python3 .github/scripts/canary_completeness.py

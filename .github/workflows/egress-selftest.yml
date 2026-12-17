@@ -1,0 +1,119 @@
+# Does `egress-policy: block` really block, on the runners GitHub gives us?
+#
+# harden-runner stays green when it fails to block, so nothing else here would notice.
+# Two faults this catches, both seen in this org in December 2026 (workflows#60):
+#   - agents before v0.18.2 let raw IP traffic out on AWS-hosted runners
+#   - harden-runner before v2.22.4 refused allowed hosts on Azure westus2
+#
+# GitHub picks the runner, and about one in five is AWS. Twelve jobs get at least one
+# AWS runner about 95% of the time; `coverage` warns when there was none.
+#
+# NOT covered: a host in a caller's own allowlist that no longer resolves. That makes
+# the agent drop the whole block (step-security/harden-runner#722), v2.24.0 included.
+#
+# Do not make this a required check: it has a path filter, and GitHub leaves a
+# skipped required check pending. Do not merge on a red run either.
+name: egress selftest
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - ".github/scripts/egress_*"
+  schedule:
+    - cron: "47 13 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: egress-selftest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  control:
+    # Blocking is off here, so both hosts must answer. If they don't, they are down
+    # and the probe jobs prove nothing.
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Reach the hosts that the probe expects to be blocked
+        run: |
+          curl -ksS -o /dev/null --max-time 10 --retry 2 https://1.0.0.1
+          curl -sS -o /dev/null --max-time 10 --retry 2 https://example.com
+
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    # One output per job: matrix jobs share their outputs, and a shared name would
+    # keep only the last one written.
+    outputs:
+      iface_1: ${{ steps.probe.outputs.iface_1 }}
+      iface_2: ${{ steps.probe.outputs.iface_2 }}
+      iface_3: ${{ steps.probe.outputs.iface_3 }}
+      iface_4: ${{ steps.probe.outputs.iface_4 }}
+      iface_5: ${{ steps.probe.outputs.iface_5 }}
+      iface_6: ${{ steps.probe.outputs.iface_6 }}
+      iface_7: ${{ steps.probe.outputs.iface_7 }}
+      iface_8: ${{ steps.probe.outputs.iface_8 }}
+      iface_9: ${{ steps.probe.outputs.iface_9 }}
+      iface_10: ${{ steps.probe.outputs.iface_10 }}
+      iface_11: ${{ steps.probe.outputs.iface_11 }}
+      iface_12: ${{ steps.probe.outputs.iface_12 }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Probe
+        id: probe
+        env:
+          N: ${{ matrix.n }}
+        # `|| rc=$?`, because a failing probe must still report its interface.
+        run: |
+          rc=0
+          out=$(.github/scripts/egress_probe.sh) || rc=$?
+          printf '%s\n' "$out"
+          echo "iface_${N}=$(sed -n 's/^iface=//p' <<<"$out")" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+
+  coverage:
+    needs: probe
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Which runners did this run cover?
+        env:
+          IFACES: ${{ toJSON(needs.probe.outputs) }}
+        run: python3 .github/scripts/egress_coverage.py
