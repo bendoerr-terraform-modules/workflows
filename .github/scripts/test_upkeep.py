@@ -135,12 +135,14 @@ class CheckLost(unittest.TestCase):
 
     LINT, OLD = ".github/workflows/lint.yml", ".github/workflows/deleted.yml"
 
-    def check(self, runs, logs, issue_body=""):
+    def check(self, runs, logs, issue_body="", started=1):
         def gh(*args):
             path = args[-1] if args[0] == "api" and "--jq" not in args else args[-3]
             if args[:2] == ("issue", "list"):
                 return json.dumps([{"number": 5, "title": f"{LOST} 1 run(s)", "body": issue_body}]
                                   if issue_body else [])
+            if "/jobs" in path:
+                return f"{started}\n"
             if "/runs?" in path:
                 return json.dumps({"workflow_runs": runs if "/workflows/1/" in path else [run_row(90)]})
             return json.dumps([{"id": 1, "path": self.LINT, "name": "Lint"},
@@ -189,6 +191,15 @@ class CheckLost(unittest.TestCase):
         for code in (403, 404, 502):
             with self.subTest(code=code), self.assertRaises(subprocess.CalledProcessError):
                 self.check([run_row(1)], {1: code})
+
+    def test_a_run_that_never_started_gives_way_to_the_one_before(self):
+        # A broken workflow file makes such a run, and GitHub has no logs for it.
+        title, body, read = self.check(
+            [run_row(1), run_row(2, created="2026-12-09T00:00:00Z")], {1: zipped(a=REVERT), 2: 404},
+            started=0)
+        self.assertEqual(title, f"{LOST} 1 run(s)")
+        self.assertIn("https://example.test/1 ", body)
+        self.assertIn("1 runs in 1 repos", read)
 
     def test_a_workflow_that_is_not_on_main_is_not_read(self):
         _, _, read = self.check([run_row(1)], {1: zipped(a="fine\n")})  # run 90 has no log here
