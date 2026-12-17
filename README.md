@@ -42,4 +42,5 @@ block, so nothing else would show it.
 
 - **Unreleased changes:** something callers get was merged after the last release.
 - **Egress block lost:** a job in one of the org's public repos ran without its egress block and stayed green. It reads
-  the newest finished run per workflow and event. Logs that have expired are counted and named, not taken as clean.
+  the newest finished run per workflow and event, so a block that was lost once earlier in the week can slip past.
+  Logs that have expired are counted and named, not taken as clean.

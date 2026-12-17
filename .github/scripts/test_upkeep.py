@@ -144,7 +144,14 @@ class CheckLost(unittest.TestCase):
             if "/jobs" in path:
                 return f"{started}\n"
             if "/runs?" in path:
-                return json.dumps({"workflow_runs": runs if "/workflows/1/" in path else [run_row(90)]})
+                # Like GitHub: newest first, cut off at per_page, with the full count.
+                found = runs if "/workflows/1/" in path else [run_row(90)]
+                query = dict(q.split("=") for q in path.split("?")[1].split("&"))
+                if "event" in query:
+                    found = [r for r in found if r["event"] == query["event"]]
+                found = sorted(found, key=lambda r: r["created_at"], reverse=True)
+                return json.dumps({"total_count": len(found),
+                                   "workflow_runs": found[:int(query["per_page"])]})
             return json.dumps([{"id": 1, "path": self.LINT, "name": "Lint"},
                                {"id": 2, "path": self.OLD, "name": "Deleted"}])
 
@@ -186,6 +193,18 @@ class CheckLost(unittest.TestCase):
             [run_row(1), run_row(2, created="2026-12-09T00:00:00Z")], {2: zipped(a="fine\n")},
             issue_body="- tfuser: https://example.test/1 (push, x)\n")
         self.assertIsNone(title)
+
+    def test_a_busy_schedule_does_not_push_a_reported_pr_run_out(self):
+        nightly = [run_row(100 + n, event="schedule", created=f"2026-12-{1 + n // 24:02}T{n % 24:02}:00:00Z")
+                   for n in range(150)]
+        pr = run_row(1, event="pull_request", created="2026-11-01T00:00:00Z")
+        logs = {249: zipped(a="fine\n")}
+        for answer in (410, zipped(a=REVERT)):
+            with self.subTest(answer=answer):
+                title, body, _ = self.check([*nightly, pr], {**logs, 1: answer},
+                                            issue_body="- tfuser: https://example.test/1 (pull_request, x)\n")
+                self.assertEqual(title, f"{LOST} 1 run(s)")
+                self.assertIn("https://example.test/1 ", body)
 
     def test_any_other_error_is_a_failure(self):
         for code in (403, 404, 502):

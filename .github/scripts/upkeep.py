@@ -29,6 +29,9 @@ HERE = f"{ORG}/workflows"
 WORKFLOW = ".github/workflows/upkeep.yml"
 UNRELEASED = "Unreleased changes:"
 LOST = "Egress block lost:"
+# Every event that starts a workflow in this org's repos.
+EVENTS = ("branch_protection_rule", "pull_request", "pull_request_target", "push", "schedule",
+          "workflow_dispatch")
 
 _TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 # The agent's own log line. A script that only mentions the words has no "GMT:" before them.
@@ -157,6 +160,19 @@ def _files_on_main(repo: str) -> set[str]:
         raise
 
 
+def _recent_runs(url: str) -> list[dict]:
+    """The latest runs, and for an event that isn't among them, its own latest ones.
+
+    Without the second part a busy schedule pushes the last pull request run off the page.
+    """
+    page = json.loads(_gh("api", url))
+    runs = page["workflow_runs"]
+    if page["total_count"] > len(runs):
+        for event in sorted(set(EVENTS) - {run["event"] for run in runs}):
+            runs += json.loads(_gh("api", f"{url}&event={event}"))["workflow_runs"]
+    return runs
+
+
 def _started(base: str, run_id: int) -> bool:
     """Did any job of this run start? A run from a broken workflow file has none."""
     return int(_gh("api", f"{base}/runs/{run_id}/jobs?per_page=100",
@@ -174,8 +190,7 @@ def check_lost() -> tuple[str | None, str, str]:
         workflows = [w for w in json.loads(_gh("api", f"{base}/workflows?per_page=100",
                                                "--jq", ".workflows")) if w["path"] in on_main]
         for wf in workflows:
-            rows = json.loads(_gh("api", f"{base}/workflows/{wf['id']}/runs?per_page=50"))[
-                "workflow_runs"]
+            rows = _recent_runs(f"{base}/workflows/{wf['id']}/runs?per_page=100")
             queue = newest_runs(rows)
             while queue:
                 run = queue.pop()
