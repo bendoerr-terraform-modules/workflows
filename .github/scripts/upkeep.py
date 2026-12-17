@@ -161,16 +161,17 @@ def _files_on_main(repo: str) -> set[str]:
 
 
 def _recent_runs(url: str) -> list[dict]:
-    """The latest runs, and for an event that isn't among them, its own latest ones.
+    """The latest runs, and when that list is cut off, the latest ones of every event too.
 
-    Without the second part a busy schedule pushes the last pull request run off the page.
+    Otherwise a busy schedule pushes the last pull request run off the page.
     """
     page = json.loads(_gh("api", url))
-    runs = page["workflow_runs"]
+    runs = {run["id"]: run for run in page["workflow_runs"]}
     if page["total_count"] > len(runs):
-        for event in sorted(set(EVENTS) - {run["event"] for run in runs}):
-            runs += json.loads(_gh("api", f"{url}&event={event}"))["workflow_runs"]
-    return runs
+        for event in EVENTS:
+            for run in json.loads(_gh("api", f"{url}&event={event}"))["workflow_runs"]:
+                runs[run["id"]] = run
+    return list(runs.values())
 
 
 def _started(base: str, run_id: int) -> bool:

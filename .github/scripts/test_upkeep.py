@@ -206,6 +206,20 @@ class CheckLost(unittest.TestCase):
                 self.assertEqual(title, f"{LOST} 1 run(s)")
                 self.assertIn("https://example.test/1 ", body)
 
+    def test_an_unfinished_pr_run_does_not_hide_the_reported_one(self):
+        nightly = [run_row(100 + n, event="schedule", created=f"2026-12-{1 + n // 24:02}T{n % 24:02}:00:00Z")
+                   for n in range(150)]
+        reported = run_row(1, event="pull_request", created="2026-11-01T00:00:00Z")
+        for status, log in (("in_progress", None), ("completed", 404)):  # 404: it never started
+            newer = run_row(2, event="pull_request", created="2026-12-07T00:00:00Z", status=status)
+            with self.subTest(status=status):
+                title, body, _ = self.check(
+                    [*nightly, newer, reported],
+                    {249: zipped(a="fine\n"), 1: zipped(a=REVERT), 2: log}, started=0,
+                    issue_body="- tfuser: https://example.test/1 (pull_request, x)\n")
+                self.assertEqual(title, f"{LOST} 1 run(s)")
+                self.assertIn("https://example.test/1 ", body)
+
     def test_any_other_error_is_a_failure(self):
         for code in (403, 404, 502):
             with self.subTest(code=code), self.assertRaises(subprocess.CalledProcessError):
