@@ -1,0 +1,68 @@
+# Weekly: two things that go wrong here without turning anything red.
+#
+#   - Changes that callers get, merged but not released yet. Callers pin a release.
+#   - Jobs in any org repo where Harden Runner dropped its egress block and went on
+#     green (step-security/harden-runner#722).
+#
+# Each keeps at most one issue open in this repo and closes it when it's over. Logic
+# and tests: .github/scripts/upkeep.py. A pull request that changes the job gets a
+# dry run, which writes nothing.
+#
+# It reads the logs of the org's public repos. Its token can't see the private ones.
+# GitHub disables scheduled workflows after 60 days without repository activity: if
+# this stops reporting, look in the Actions tab first.
+name: upkeep
+
+on:
+  schedule:
+    - cron: "37 13 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/upkeep.yml"
+      - ".github/scripts/upkeep.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upkeep-${{ github.event_name == 'pull_request' && github.ref || 'live' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  upkeep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          # The run logs come from GitHub hosts that Harden Runner allows by itself.
+          allowed-endpoints: >
+            api.github.com:443
+            files.pythonhosted.org:443
+            github.com:443
+            pypi.org:443
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ensure PyYAML
+        # Runner images ship PyYAML, but do not ASSUME it: probe, then install.
+        run: |
+          python3 -c "import yaml; print('PyYAML', yaml.__version__)" ||
+            python3 -m pip install --break-system-packages pyyaml==6.0.2
+          python3 -c "import yaml"
+
+      - name: Look, and keep the issues up to date
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DRY_RUN: ${{ github.event_name == 'pull_request' && '--dry-run' || '' }}
+        run: python3 .github/scripts/upkeep.py ${DRY_RUN:+"$DRY_RUN"}
