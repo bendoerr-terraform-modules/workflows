@@ -249,6 +249,12 @@ def main(argv: list[str] | None = None) -> int:
             detail = getattr(exc, "stderr", "") or ""
             print(f"{prefix} NOT MEASURED - {exc} {detail}", file=sys.stderr)
             rc = 2
+    try:  # reading this is free; one pass costs most of a repository's 1,000 an hour
+        left = _gh("api", "rate_limit", "--jq",
+                   '.resources.core|"\\(.remaining) of \\(.limit)"').strip()
+    except subprocess.CalledProcessError:
+        left = "unknown"
+    print(f"API calls left this hour: {left}")
     return rc
 
 

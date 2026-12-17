@@ -259,14 +259,26 @@ class Main(unittest.TestCase):
         def broken():
             raise RuntimeError("HTTP 502")
         rc, text = self.run_main(check_unreleased=broken, check_lost=lambda: (None, "", "3 runs read"),
-                                 sync_issue=lambda prefix, *a: synced.append(prefix))
+                                 sync_issue=lambda prefix, *a: synced.append(prefix),
+                                 _gh=lambda *a: "262 of 1000\n")
         self.assertEqual((rc, synced), (2, [LOST]))
         self.assertIn("NOT MEASURED", text)
 
     def test_both_measured(self):
         ok = lambda: (None, "", "read")  # noqa: E731
-        rc, _ = self.run_main(check_unreleased=ok, check_lost=ok, sync_issue=lambda *a: "none")
+        rc, text = self.run_main(check_unreleased=ok, check_lost=ok, sync_issue=lambda *a: "none",
+                                 _gh=lambda *a: "262 of 1000\n")
         self.assertEqual(rc, 0)
+        self.assertIn("API calls left this hour: 262 of 1000", text)
+
+    def test_an_unreadable_rate_limit_changes_nothing(self):
+        def broken(*args):
+            raise subprocess.CalledProcessError(1, "gh", stderr="HTTP 502")
+        ok = lambda: (None, "", "read")  # noqa: E731
+        rc, text = self.run_main(check_unreleased=ok, check_lost=ok, sync_issue=lambda *a: "none",
+                                 _gh=broken)
+        self.assertEqual(rc, 0)
+        self.assertIn("API calls left this hour: unknown", text)
 
     def test_no_runs_read_is_not_measured(self):
         with mock.patch.multiple(upkeep, _repos=lambda: [], _gh=FakeGh()), \
