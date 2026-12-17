@@ -35,6 +35,7 @@ block, so nothing else would show it.
 - It can't show a block that was lost in another job. When the lookup of any allowed host fails while a job starts,
   Harden Runner drops the whole block, and the job stays green (step-security/harden-runner#722).
 - It doesn't test traffic from Docker containers.
+<<<<<<< HEAD
 
 ## Weekly upkeep
 
@@ -43,3 +44,5 @@ block, so nothing else would show it.
 - **Unreleased changes:** something callers get was merged after the last release.
 - **Egress block lost:** a job in one of the org's public repos ran without its egress block and stayed green. It reads
   the newest finished run per workflow and event. Logs that have expired are counted and named, not taken as clean.
+=======
+>>>>>>> origin/main

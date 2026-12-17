@@ -87,9 +87,12 @@ jobs:
       - name: Unit-test the egress self-test
         run: cd .github/scripts && python3 -m unittest test_egress_probe test_egress_coverage -v
 
+<<<<<<< HEAD
       - name: Unit-test the upkeep job
         run: cd .github/scripts && python3 -m unittest test_upkeep -v
 
+=======
+>>>>>>> origin/main
       - name: Drift checker dry run
         # Read-only: reads lint.yml's pin and upstream's latest release, reads no
         # issues and writes nothing, so contents:read is enough. PR-only so main

@@ -218,7 +218,8 @@ class Main(unittest.TestCase):
         self.assertEqual(rc, 0)
 
     def test_no_runs_read_is_not_measured(self):
-        with mock.patch.object(upkeep, "_repos", lambda: []), self.assertRaises(ValueError):
+        with mock.patch.multiple(upkeep, _repos=lambda: [], _gh=FakeGh()), \
+                self.assertRaises(ValueError):
             upkeep.check_lost()
 
 
