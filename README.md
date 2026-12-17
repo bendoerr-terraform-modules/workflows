@@ -32,5 +32,6 @@ block, so nothing else would show it.
   release, as Harden Runner has failed on AWS only.
 - It runs on Linux only. On GitHub's macOS runners, which `codeql.yml` uses for Swift, Harden Runner only audits and
   never blocks.
-- It doesn't cover a caller's own `allowed-endpoints`. One host there that doesn't resolve makes Harden Runner drop
-  the whole block, and the job stays green (step-security/harden-runner#722).
+- It can't show a block that was lost in another job. When the lookup of any allowed host fails while a job starts,
+  Harden Runner drops the whole block, and the job stays green (step-security/harden-runner#722).
+- It doesn't test traffic from Docker containers.

@@ -8,8 +8,10 @@
 # GitHub picks the runner, and about one in five is AWS. Twelve jobs get at least one
 # AWS runner about 95% of the time; `coverage` warns when there was none.
 #
-# NOT covered: a host in a caller's own allowlist that no longer resolves. That makes
-# the agent drop the whole block (step-security/harden-runner#722), v2.24.0 included.
+# NOT covered:
+#   - a failed DNS lookup of any allowed host while a job starts. The agent then drops
+#     the whole block (step-security/harden-runner#722), v2.24.0 included.
+#   - traffic from Docker containers, which has firewall rules of its own.
 #
 # Do not make this a required check: it has a path filter, and GitHub leaves a
 # skipped required check pending. Do not merge on a red run either.

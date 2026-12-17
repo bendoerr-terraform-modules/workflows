@@ -105,12 +105,12 @@ jobs:
       - name: One harden-runner version
         # egress-selftest.yml tests the version it pins itself. That says something
         # about the other workflows only while they all pin the same one. Any ref
-        # counts here, so a tag or a short SHA fails too. `[r]` keeps the pattern
-        # from matching this line.
+        # counts here, quoted or not, so a tag or a short SHA fails too. `[r]` keeps
+        # the patterns from matching these lines.
         run: |
-          pins=$(grep -rhoE 'uses: step-security/harden-runne[r]@\S+' .github | sort -u)
+          pins=$(grep -rhoiE "step-security/harden-runne[r]@[^[:space:]\"']+" .github | sort -u)
           echo "$pins"
-          [[ "$pins" =~ ^uses:\ step-security/harden-runner@[0-9a-f]{40}$ ]] ||
+          [[ "$pins" =~ ^step-security/harden-runne[r]@[0-9a-f]{40}$ ]] ||
             { echo "::error::harden-runner must be pinned to one full SHA everywhere"; exit 1; }
 
       - name: Assert canaries still cover every reusable interface
