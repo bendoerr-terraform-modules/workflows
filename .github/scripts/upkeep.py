@@ -175,7 +175,7 @@ def _recent_runs(url: str) -> list[dict]:
 
 
 def _started(base: str, run_id: int) -> bool:
-    """Did any job of this run start? A run from a broken workflow file has none."""
+    """Did any job of this run start? Not after a broken workflow file or an early cancel."""
     return int(_gh("api", f"{base}/runs/{run_id}/jobs?per_page=100",
                    "--jq", "[.jobs[]|select(.steps|length>0)]|length")) > 0
 
@@ -197,21 +197,26 @@ def check_lost() -> tuple[str | None, str, str]:
                 run = queue.pop()
                 line = f"- {repo}: {run['html_url']} ({run['event']}, {run['created_at']})"
                 try:
-                    blob = _gh_bytes("api", f"{base}/runs/{run['id']}/logs")
-                except subprocess.CalledProcessError as exc:
-                    if b"HTTP 404" in exc.stderr and not _started(base, run["id"]):
-                        rows.remove(run)  # no job ran, so look at the run before it
+                    dropped = lost_block(_gh_bytes("api", f"{base}/runs/{run['id']}/logs"))
+                except (subprocess.CalledProcessError, ValueError) as exc:
+                    error = getattr(exc, "stderr", b"")
+                    if b"HTTP 410" in error:
+                        expired.append(f"{repo}/{wf['name']} ({run['event']})")
+                        # Not a clean log: a run already reported stays until a newer one is clean.
+                        if f"{run['html_url']} " in reported:
+                            lost.append(line)
+                        continue
+                    # A run in which no job started has no log (404), or an empty one.
+                    if (b"HTTP 404" in error or isinstance(exc, ValueError)) and not _started(
+                            base, run["id"]):
+                        rows.remove(run)  # look at the run before it
                         queue += [r for r in newest_runs(rows) if r["event"] == run["event"]]
                         continue
-                    if b"HTTP 410" not in exc.stderr:
-                        raise
-                    expired.append(f"{repo}/{wf['name']} ({run['event']})")
-                    # Not a clean log: a run already reported stays until a newer one is clean.
-                    if f"{run['html_url']} " in reported:
-                        lost.append(line)
-                    continue
+                    if isinstance(exc, ValueError):
+                        raise ValueError(f"{run['html_url']}: {exc}") from exc
+                    raise
                 read += 1
-                if lost_block(blob):
+                if dropped:
                     lost.append(line)
     if not read:
         raise ValueError("no run was read")

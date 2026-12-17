@@ -226,13 +226,20 @@ class CheckLost(unittest.TestCase):
                 self.check([run_row(1)], {1: code})
 
     def test_a_run_that_never_started_gives_way_to_the_one_before(self):
-        # A broken workflow file makes such a run, and GitHub has no logs for it.
-        title, body, read = self.check(
-            [run_row(1), run_row(2, created="2026-12-09T00:00:00Z")], {1: zipped(a=REVERT), 2: 404},
-            started=0)
-        self.assertEqual(title, f"{LOST} 1 run(s)")
-        self.assertIn("https://example.test/1 ", body)
-        self.assertIn("1 runs in 1 repos", read)
+        # GitHub answers 404 after a broken workflow file, and an empty zip when the run
+        # was cancelled before its first job.
+        for log in (404, zipped()):
+            with self.subTest(log=log):
+                title, body, read = self.check(
+                    [run_row(1), run_row(2, created="2026-12-09T00:00:00Z")],
+                    {1: zipped(a=REVERT), 2: log}, started=0)
+                self.assertEqual(title, f"{LOST} 1 run(s)")
+                self.assertIn("https://example.test/1 ", body)
+                self.assertIn("1 runs in 1 repos", read)
+
+    def test_an_empty_log_from_a_run_that_started_is_a_failure_and_names_it(self):
+        with self.assertRaisesRegex(ValueError, "https://example.test/1: the log is empty"):
+            self.check([run_row(1)], {1: zipped()}, started=1)
 
     def test_a_workflow_that_is_not_on_main_is_not_read(self):
         _, _, read = self.check([run_row(1)], {1: zipped(a="fine\n")})  # run 90 has no log here
