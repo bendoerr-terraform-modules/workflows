@@ -20,7 +20,8 @@ import yaml
 
 LINT_YML = pathlib.Path(__file__).resolve().parents[1] / "workflows" / "lint.yml"
 
-# Pull-request fail_level per reviewdog job. Push uses the same value.
+# Pull-request fail_level per reviewdog job. Push uses the same value unless
+# PUSH_FAIL_LEVEL names the job.
 PR_FAIL_LEVEL = {
     "tflint": "error",
     "trivy": "error",
@@ -32,6 +33,13 @@ PR_FAIL_LEVEL = {
     "alex": "none",
     "markdownlint": "none",
 }
+
+# Push fail_level where it must differ from the pull-request one to gate the
+# same files. prettier: on push the action runs `prettier --check`, which
+# reports an unformatted file as a reviewdog WARNING, so `error` passes it. On a
+# pull request the same file arrives as a suggester diff (UNKNOWN severity),
+# which `error` fails. Found on fargate-on-demand's main (styles.css).
+PUSH_FAIL_LEVEL = {"prettier": "warning"}
 
 # Job id -> the issue that owns its main-branch debt. Set from the push bench
 # (2026-12-24, 14 subjects): the only jobs that failed at their fail_level on a
@@ -83,10 +91,13 @@ class PushReporters(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertEqual(reviewdog_step(job)[1]["with"]["filter_mode"], FILTER_MODE)
 
-    def test_fail_level_is_pr_value(self):
+    def test_fail_level_per_event(self):
         for name, job in self.rd.items():
+            pr = PR_FAIL_LEVEL[name]
+            want = pr if name not in PUSH_FAIL_LEVEL else (
+                "${{ github.event_name == 'pull_request' && '%s' || '%s' }}" % (pr, PUSH_FAIL_LEVEL[name]))
             with self.subTest(job=name):
-                self.assertEqual(reviewdog_step(job)[1]["with"]["fail_level"], PR_FAIL_LEVEL[name])
+                self.assertEqual(reviewdog_step(job)[1]["with"]["fail_level"], want)
 
     def test_no_job_is_pr_only(self):
         for name, job in self.rd.items():
