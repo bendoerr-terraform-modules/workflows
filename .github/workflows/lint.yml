@@ -107,14 +107,21 @@ on:
 permissions:
   contents: read
 
+# REPORTERS (workflows#58). Every reviewdog step picks its reporter by event.
+# Pull requests use github-pr-review with filter_mode file: findings in the
+# files a PR touches become review comments. A push has no pull request, and
+# github-pr-review then prints "this is not PullRequest build." and exits 0
+# without reading its input, so every one of these jobs was green on main
+# without linting it (and tflint died of SIGPIPE, #57). Push uses local with
+# nofilter: the whole tree is read, every result is printed to the step log,
+# and the step exits by fail_level. Not github-annotations: reviewdog fails
+# any step that reports 10 or more results with it, whatever fail_level says
+# (GitHubActionLogWriter.Flush, v0.21.0 to v0.21.3).
+# .github/scripts/test_push_reporters.py pins all of this per job.
 jobs:
   tflint:
     runs-on: ubuntu-latest
-    # Pull requests only. The github-pr-review reporter has nowhere to post on a
-    # push: reviewdog exits without reading stdin, tflint dies of SIGPIPE (141),
-    # and action-tflint >= 3bb39a1 correctly propagates that status. Before
-    # 3bb39a1 the job reported reviewdog's 0 on push, so it never linted there.
-    if: ${{ inputs.tflint && github.event_name == 'pull_request' }}
+    if: ${{ inputs.tflint }}
     permissions:
       contents: read
       pull-requests: write
@@ -130,12 +137,13 @@ jobs:
           # Read-only reviewdog job; don't persist the repo token past checkout (zizmor artipacked).
           persist-credentials: false
       - name: tflint
+        id: lint
         uses: step-security/action-tflint@3bb39a1bdfe833ee6b2dfd382a0264dcee792be4 # v1.28.0
         with:
           github_token: ${{ github.token }}
-          reporter: github-pr-review
+          reporter: ${{ github.event_name == 'pull_request' && 'github-pr-review' || 'local' }}
           fail_level: error
-          filter_mode: file
+          filter_mode: ${{ github.event_name == 'pull_request' && 'file' || 'nofilter' }}
           tflint_version: ${{ inputs.tflint_version || 'v0.66.0' }}
           tflint_init: true
           # ABSOLUTE config path: under --recursive, tflint >= 0.50 resolves a
@@ -165,14 +173,15 @@ jobs:
           # Read-only reviewdog job; don't persist the repo token past checkout (zizmor artipacked).
           persist-credentials: false
       - name: trivy
+        id: lint
         uses: reviewdog/action-trivy@c51bf26459dab6a2b5c34e7f43eeb475746f1a00 # v1.18.0
         with:
           github_token: ${{ github.token }}
           trivy_command: config
           trivy_target: "."
-          reporter: github-pr-review
+          reporter: ${{ github.event_name == 'pull_request' && 'github-pr-review' || 'local' }}
           fail_level: error
-          filter_mode: file
+          filter_mode: ${{ github.event_name == 'pull_request' && 'file' || 'nofilter' }}
   # Single-module golangci-lint (the common layout). Skipped when golangci_workdirs
   # is set — then golangci-lint-matrix below runs one job per module instead.
   golangci-lint:
@@ -193,6 +202,7 @@ jobs:
           # Read-only reviewdog job; don't persist the repo token past checkout (zizmor artipacked).
           persist-credentials: false
       - name: golangci-lint
+        id: lint
         uses: step-security/action-golangci-lint@caa574f1777a15e8c7ca2a8887e59a81b64438eb # v2.10.2
         with:
           github_token: ${{ github.token }}
@@ -200,9 +210,9 @@ jobs:
           # Pinned: the action defaults reviewdog to "latest", and reviewdog applies
           # fail_level/filter_mode. Matches the v0.21.2 action-tflint hard-codes.
           reviewdog_version: v0.21.2
-          reporter: github-pr-review
+          reporter: ${{ github.event_name == 'pull_request' && 'github-pr-review' || 'local' }}
           fail_level: error
-          filter_mode: file
+          filter_mode: ${{ github.event_name == 'pull_request' && 'file' || 'nofilter' }}
           workdir: ${{ inputs.golangci_workdir }}
           go_version_file: ${{ inputs.golangci_go_version_file }}
 
@@ -233,6 +243,7 @@ jobs:
           # Read-only reviewdog job; don't persist the repo token past checkout (zizmor artipacked).
           persist-credentials: false
       - name: golangci-lint
+        id: lint
         uses: step-security/action-golangci-lint@caa574f1777a15e8c7ca2a8887e59a81b64438eb # v2.10.2
         with:
           github_token: ${{ github.token }}
@@ -240,9 +251,9 @@ jobs:
           # Pinned: the action defaults reviewdog to "latest", and reviewdog applies
           # fail_level/filter_mode. Matches the v0.21.2 action-tflint hard-codes.
           reviewdog_version: v0.21.2
-          reporter: github-pr-review
+          reporter: ${{ github.event_name == 'pull_request' && 'github-pr-review' || 'local' }}
           fail_level: error
-          filter_mode: file
+          filter_mode: ${{ github.event_name == 'pull_request' && 'file' || 'nofilter' }}
           workdir: ${{ matrix.workdir }}
           go_version_file: ${{ matrix.workdir }}/go.mod
   prettier:
@@ -265,15 +276,18 @@ jobs:
         # Pinned exact (not a floating ^range): a prettier minor bump must not
         # silently reformat the tree out from under contributors. Markdown is
         # excluded from prettier via .prettierignore — mdformat owns it.
+        # Written in prettier's own JSON style (it always breaks objects), so
+        # the push-time --check does not report this generated file.
         run: |
-          echo -e '{"devDependencies": {"prettier": "3.3.3"}}' > package.json
+          printf '{\n  "devDependencies": {\n    "prettier": "3.3.3"\n  }\n}\n' > package.json
       - name: prettier
+        id: lint
         uses: EPMatt/reviewdog-action-prettier@f691104cbeb4b0299df971275444c64be93c03ae # v1.3.0
         with:
           github_token: ${{ github.token }}
-          reporter: github-pr-review
+          reporter: ${{ github.event_name == 'pull_request' && 'github-pr-review' || 'local' }}
           fail_level: error
-          filter_mode: file
+          filter_mode: ${{ github.event_name == 'pull_request' && 'file' || 'nofilter' }}
   misspell:
     runs-on: ubuntu-latest
     permissions:
@@ -291,12 +305,13 @@ jobs:
           # Read-only reviewdog job; don't persist the repo token past checkout (zizmor artipacked).
           persist-credentials: false
       - name: misspell
+        id: lint
         uses: step-security/action-misspell@102b868b95f28df768443b2b844014d376c05883 # v1.31.0
         with:
           github_token: ${{ github.token }}
-          reporter: github-pr-review
+          reporter: ${{ github.event_name == 'pull_request' && 'github-pr-review' || 'local' }}
           fail_level: none
-          filter_mode: file
+          filter_mode: ${{ github.event_name == 'pull_request' && 'file' || 'nofilter' }}
           # golangci-lint linter names read as typos to misspell: importas -> "imports".
           # It's a real linter in the strict .golangci.yml preset; ignore it so PRs that
           # add/edit a .golangci.yml don't get false-positive threads (recurs org-wide).
@@ -321,12 +336,13 @@ jobs:
           # Read-only reviewdog job; don't persist the repo token past checkout (zizmor artipacked).
           persist-credentials: false
       - name: alex
+        id: lint
         uses: reviewdog/action-alex@f39fd335ddb3b76d5595d5c452078903cf872e96 # v1.20.0
         with:
           github_token: ${{ github.token }}
-          reporter: github-pr-review
+          reporter: ${{ github.event_name == 'pull_request' && 'github-pr-review' || 'local' }}
           fail_level: none
-          filter_mode: file
+          filter_mode: ${{ github.event_name == 'pull_request' && 'file' || 'nofilter' }}
           alex_flags: |
             * .github/* .github/workflows/* docs/* test/* examples/complete/*
   markdownlint:
@@ -346,12 +362,13 @@ jobs:
           # Read-only reviewdog job; don't persist the repo token past checkout (zizmor artipacked).
           persist-credentials: false
       - name: markdownlint
+        id: lint
         uses: step-security/action-markdownlint@f43d01d3873bff3c71120dace5ecf7260bebe112 # v0.33.0
         with:
           github_token: ${{ github.token }}
-          reporter: github-pr-review
+          reporter: ${{ github.event_name == 'pull_request' && 'github-pr-review' || 'local' }}
           fail_level: none
-          filter_mode: file
+          filter_mode: ${{ github.event_name == 'pull_request' && 'file' || 'nofilter' }}
           markdownlint_flags: ${{ inputs.markdownlint_flags }}
   actionlint:
     runs-on: ubuntu-latest
@@ -370,6 +387,7 @@ jobs:
           # Read-only reviewdog job; don't persist the repo token past checkout (zizmor artipacked).
           persist-credentials: false
       - name: actionlint
+        id: lint
         # DO NOT DROP `fail_level: error` below. This action's own default is
         # `none`, which exits 0 unconditionally and turns this job into a
         # comment-bot: a gate that fails OPEN with a green board. That is the
@@ -379,9 +397,9 @@ jobs:
         uses: step-security/action-actionlint@b2b21b6e020989da8beae86d6c3a1291c46d45d5 # v1.76.0
         with:
           github_token: ${{ github.token }}
-          reporter: github-pr-review
+          reporter: ${{ github.event_name == 'pull_request' && 'github-pr-review' || 'local' }}
           fail_level: error
-          filter_mode: file
+          filter_mode: ${{ github.event_name == 'pull_request' && 'file' || 'nofilter' }}
           # Ignore the kjanat/actionlint 1.17.0 rule `cache-call-unrestricted`
           # (callers' scorecard job, a reusable call under branch_protection_rule).
           # `-ignore` matches MESSAGE text, not the rule name, and the wrapper
