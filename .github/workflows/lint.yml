@@ -182,6 +182,8 @@ jobs:
           persist-credentials: false
       - name: trivy
         id: lint
+        # Report-only on push: trivy installs latest on every run (#72).
+        continue-on-error: ${{ github.event_name != 'pull_request' }}
         uses: reviewdog/action-trivy@c51bf26459dab6a2b5c34e7f43eeb475746f1a00 # v1.18.0
         with:
           github_token: ${{ github.token }}
@@ -190,6 +192,11 @@ jobs:
           reporter: ${{ github.event_name == 'pull_request' && 'github-pr-review' || 'local' }}
           fail_level: error
           filter_mode: ${{ github.event_name == 'pull_request' && 'file' || 'nofilter' }}
+      # Drop continue-on-error above and this step when #72 closes.
+      - name: report-only on push
+        if: ${{ github.event_name != 'pull_request' && steps.lint.outcome == 'failure' }}
+        run: |
+          echo "trivy: report-only on push until #72: findings present (or a tool error); full list in the step log above." >> "$GITHUB_STEP_SUMMARY"
   # Single-module golangci-lint (the common layout). Skipped when golangci_workdirs
   # is set — then golangci-lint-matrix below runs one job per module instead.
   golangci-lint:
