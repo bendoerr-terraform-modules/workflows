@@ -90,6 +90,9 @@ jobs:
       - name: Unit-test the upkeep job
         run: cd .github/scripts && python3 -m unittest test_upkeep -v
 
+      - name: Unit-test the push reporters
+        run: cd .github/scripts && python3 -m unittest test_push_reporters -v
+
       - name: Drift checker dry run
         # Read-only: reads lint.yml's pin and upstream's latest release, reads no
         # issues and writes nothing, so contents:read is enough. PR-only so main
@@ -132,9 +135,9 @@ jobs:
       # reported. A `nofilter` control on the same pipe reds, so the filter is
       # what eats it.
       #
-      # It also covers push-to-main, where every reviewdog job is inert:
-      # reviewdog returns nil before processing diagnostics when the event is
-      # not a pull request.
+      # On push-to-main the reviewdog actionlint job now also reads the whole
+      # tree (reporter local, filter_mode nofilter, #58). This step stays: it is
+      # the only whole-tree actionlint on a pull request.
       #
       # Version pinned to match the binary the reviewdog wrapper ships
       # (step-security/action-actionlint@b90a9dd -> ACTIONLINT_VERSION=1.7.12),
