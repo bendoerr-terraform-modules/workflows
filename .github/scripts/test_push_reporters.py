@@ -44,8 +44,9 @@ PUSH_FAIL_LEVEL = {"prettier": "warning"}
 # Job id -> the issue that keeps it report-only on push. golangci-lint and
 # tflint: the only jobs that failed at their fail_level on a push of some
 # caller's main in the push bench (2026-12-24, 14 subjects); golangci-lint-matrix
-# was clean on every leg. trivy: clean on every main, but it installs the latest
-# trivy on each run, so a new upstream rule would redden every caller at once.
+# was clean on every leg. trivy: clean on every main, but its version and its
+# rules both float (it installs the latest trivy and downloads its checks at
+# scan time), so a new upstream rule would redden every caller at once.
 DEBT_JOBS = {
     "golangci-lint": "#49",
     "tflint": "#53",

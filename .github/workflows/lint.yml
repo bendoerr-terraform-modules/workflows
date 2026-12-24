@@ -182,7 +182,7 @@ jobs:
           persist-credentials: false
       - name: trivy
         id: lint
-        # Report-only on push: trivy installs latest on every run (#72).
+        # Report-only on push: trivy's version and its rules both float (#72).
         continue-on-error: ${{ github.event_name != 'pull_request' }}
         uses: reviewdog/action-trivy@c51bf26459dab6a2b5c34e7f43eeb475746f1a00 # v1.18.0
         with:
