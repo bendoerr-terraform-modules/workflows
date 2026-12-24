@@ -33,8 +33,13 @@ PR_FAIL_LEVEL = {
     "markdownlint": "none",
 }
 
-# Job id -> the issue that owns its main-branch debt. Set from the push bench.
-DEBT_JOBS = {}
+# Job id -> the issue that owns its main-branch debt. Set from the push bench
+# (2026-12-24, 14 subjects): the only jobs that failed at their fail_level on a
+# push of some caller's main. golangci-lint-matrix was clean on every leg.
+DEBT_JOBS = {
+    "golangci-lint": "#49",
+    "tflint": "#53",
+}
 
 STEP_ID = "lint"
 REPORTER = "${{ github.event_name == 'pull_request' && 'github-pr-review' || 'local' }}"
