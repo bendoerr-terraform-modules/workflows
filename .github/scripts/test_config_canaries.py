@@ -231,6 +231,7 @@ class Alex(unittest.TestCase):
     def test_alex_unresolved_version_is_its_own_error(self):
         rc, out = self.run_canary({".alexrc": "{}\n"}, stub_dir(self, "npm"))
         self.assertEqual(rc, 1, out)
+        self.assertIn("could not resolve alex's version", out)
         self.assertIn(DID_NOT_RUN, out)
         self.assertNotIn(DID_NOT_LOAD, out)
 
