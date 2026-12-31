@@ -133,6 +133,14 @@ class Structure(unittest.TestCase):
             with self.subTest(job=job):
                 self.assertNotIn("${{", canary_run(job))
 
+    def test_canaries_are_plain_run_steps(self):
+        # No env, shell, working-directory or with: the tests run only `run`, and
+        # a canary must never get a token (it runs third-party npm code).
+        jobs = load_jobs()
+        for job, name in CANARIES.items():
+            with self.subTest(job=job):
+                self.assertEqual(sorted(jobs[job]["steps"][step_index(job, name, jobs)]), ["name", "run"])
+
     def test_canaries_write_nothing(self):
         cases = {
             "prettier": (PRETTIER_STEPS, ".prettierrc", "{}\n", "{\n",
@@ -283,6 +291,23 @@ class Markdownlint(unittest.TestCase):
     def test_markdownlint_passes_with_no_config(self):
         rc, out = self.run_canary({})
         self.assertEqual(rc, 0, out)
+
+    def test_markdownlint_fails_on_broken_markdownlintrc_alone(self):
+        # markdownlint-cli reads .markdownlintrc (through rc) on every run.
+        rc, out = self.run_canary({".markdownlintrc": "{\n"})
+        self.assertEqual(rc, 1, out)
+        self.assertIn("::error file=.markdownlintrc::", out)
+
+    def test_markdownlint_fails_on_broken_markdownlintrc_beside_valid_config(self):
+        # The crash exits 1, which on empty stdin is never a lint result.
+        rc, out = self.run_canary({".markdownlintrc": "{\n", ".markdownlint.yml": "MD013: false\n"})
+        self.assertEqual(rc, 1, out)
+        self.assertIn("::error file=.markdownlintrc::", out)
+
+    def test_markdownlint_passes_valid_markdownlintrc(self):
+        rc, out = self.run_canary({".markdownlintrc": '{"MD013": false}\n'})
+        self.assertEqual(rc, 0, out)
+        self.assertIn(".markdownlintrc loads", out)
 
     def test_markdownlint_passes_valid_config(self):
         rc, out = self.run_canary({".markdownlint.yml": "MD041: true\n"})

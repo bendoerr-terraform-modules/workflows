@@ -435,10 +435,11 @@ jobs:
           persist-credentials: false
       - name: markdownlint config canary
         # markdownlint-cli skips a project config it cannot parse and lints with
-        # the default rules (#70). Load each one here with -c on empty stdin:
-        # exit 1 is lint results, 2 or more is a config that did not load. The
-        # input must stay empty, because lint results overwrite that exit code
-        # with 1. 0.50.0 is the markdownlint-cli the action's image runs.
+        # the default rules (#70), and crashes on a broken .markdownlintrc, which
+        # it reads on every run. Load each config here on empty stdin. No rule
+        # fires on empty input, so any non-zero exit is a config that did not
+        # load. The input must stay empty, because lint results overwrite that
+        # exit code with 1. 0.50.0 is the markdownlint-cli the action's image runs.
         run: |
           node --version
           v=0.50.0
@@ -446,7 +447,7 @@ jobs:
           for cfg in .markdownlint.jsonc .markdownlint.json .markdownlint.yaml .markdownlint.yml; do
             if [ -f "$cfg" ]; then cfgs="$cfgs $cfg"; fi
           done
-          if [ -z "$cfgs" ]; then
+          if [ -z "$cfgs" ] && [ ! -f .markdownlintrc ]; then
             echo "no markdownlint project config"
             exit 0
           fi
@@ -454,11 +455,21 @@ jobs:
             echo "::error::could not run markdownlint-cli $v, so this check did not run. The config was not tested."
             exit 1
           fi
+          if [ -f .markdownlintrc ]; then
+            rc=0
+            out=$(npx --yes "markdownlint-cli@$v" -s </dev/null 2>&1) || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '%s\n' "$out"
+              echo "::error file=.markdownlintrc::markdownlint could not load .markdownlintrc, so this job would have passed without checking any file."
+              exit 1
+            fi
+            echo ".markdownlintrc loads"
+          fi
           failed=0
           for cfg in $cfgs; do
             rc=0
             out=$(npx --yes "markdownlint-cli@$v" -s -c "$cfg" </dev/null 2>&1) || rc=$?
-            if [ "$rc" -ge 2 ]; then
+            if [ "$rc" -ne 0 ]; then
               printf '%s\n' "$out"
               echo "::error file=$cfg::markdownlint could not load $cfg, so this job would have run without it."
               failed=1
