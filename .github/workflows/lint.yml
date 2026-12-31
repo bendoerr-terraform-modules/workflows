@@ -304,6 +304,28 @@ jobs:
         # the push-time --check does not report this generated file.
         run: |
           printf '{\n  "devDependencies": {\n    "prettier": "3.3.3"\n  }\n}\n' > package.json
+      - name: prettier config canary
+        # The action drops prettier's error output, so a config prettier cannot
+        # load checks no file and the job passes (#70). Load it here, on stdin:
+        # --ignore-path keeps .prettierignore from hiding the input, and the
+        # yml and yaml names catch an override scoped to one extension.
+        run: |
+          node --version
+          if ! npm install --no-audit --no-fund ||
+            [ "$("$(npm root)/.bin/prettier" --version)" != "3.3.3" ]; then
+            echo "::error::could not run prettier 3.3.3, so this check did not run. The config was not tested."
+            exit 1
+          fi
+          for ext in json yml yaml; do
+            if [ "$ext" = json ]; then doc='{"a": 1}'; else doc='a: 1'; fi
+            if ! err=$(printf '%s\n' "$doc" |
+              "$(npm root)/.bin/prettier" --ignore-path=/dev/null --stdin-filepath "lint-config-canary.$ext" 2>&1 >/dev/null); then
+              printf '%s\n' "$err"
+              echo "::error::prettier could not load this repo's config, so this job would have passed without checking any file. prettier's output is above."
+              exit 1
+            fi
+          done
+          echo "prettier loads this repo's config"
       - name: prettier
         id: lint
         uses: EPMatt/reviewdog-action-prettier@f691104cbeb4b0299df971275444c64be93c03ae # v1.3.0
@@ -360,6 +382,31 @@ jobs:
         with:
           # Read-only reviewdog job; don't persist the repo token past checkout (zizmor artipacked).
           persist-credentials: false
+      - name: alex config canary
+        # The action drops alex's error output, so an .alexrc alex cannot parse
+        # passes with 0 findings (#70). Load it here, on empty stdin, which
+        # .alexignore cannot hide. The action's image installs the latest alex,
+        # so ask npm which version that is.
+        run: |
+          node --version
+          v=$(npm view alex version) || true
+          if [ -z "$v" ]; then
+            echo "::error::could not resolve alex's version from npm, so this check did not run. The config was not tested."
+            exit 1
+          fi
+          echo "alex $v"
+          if [ "$(npx --yes "alex@$v" --version 2>/dev/null)" != "$v" ]; then
+            echo "::error::could not run alex $v, so this check did not run. The config was not tested."
+            exit 1
+          fi
+          rc=0
+          out=$(npx --yes "alex@$v" --stdin </dev/null 2>&1) || rc=$?
+          if [ "$rc" -ne 0 ]; then
+            printf '%s\n' "$out"
+            echo "::error::alex could not load this repo's config, so this job would have passed with 0 findings. alex's output is above."
+            exit 1
+          fi
+          echo "alex loads this repo's config"
       - name: alex
         id: lint
         uses: reviewdog/action-alex@f39fd335ddb3b76d5595d5c452078903cf872e96 # v1.20.0
@@ -386,6 +433,51 @@ jobs:
         with:
           # Read-only reviewdog job; don't persist the repo token past checkout (zizmor artipacked).
           persist-credentials: false
+      - name: markdownlint config canary
+        # markdownlint-cli skips a project config it cannot parse and lints with
+        # the default rules (#70), and crashes on a broken .markdownlintrc, which
+        # it reads on every run. Load each config here on empty stdin. No rule
+        # fires on empty input, so any non-zero exit is a config that did not
+        # load. The input must stay empty, because lint results overwrite that
+        # exit code with 1. 0.50.0 is the markdownlint-cli the action's image runs.
+        run: |
+          node --version
+          v=0.50.0
+          cfgs=""
+          for cfg in .markdownlint.jsonc .markdownlint.json .markdownlint.yaml .markdownlint.yml; do
+            if [ -f "$cfg" ]; then cfgs="$cfgs $cfg"; fi
+          done
+          if [ -z "$cfgs" ] && [ ! -f .markdownlintrc ]; then
+            echo "no markdownlint project config"
+            exit 0
+          fi
+          if [ "$(npx --yes "markdownlint-cli@$v" --version 2>/dev/null)" != "$v" ]; then
+            echo "::error::could not run markdownlint-cli $v, so this check did not run. The config was not tested."
+            exit 1
+          fi
+          if [ -f .markdownlintrc ]; then
+            rc=0
+            out=$(npx --yes "markdownlint-cli@$v" -s </dev/null 2>&1) || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '%s\n' "$out"
+              echo "::error file=.markdownlintrc::markdownlint could not load .markdownlintrc, so this job would have passed without checking any file."
+              exit 1
+            fi
+            echo ".markdownlintrc loads"
+          fi
+          failed=0
+          for cfg in $cfgs; do
+            rc=0
+            out=$(npx --yes "markdownlint-cli@$v" -s -c "$cfg" </dev/null 2>&1) || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              printf '%s\n' "$out"
+              echo "::error file=$cfg::markdownlint could not load $cfg, so this job would have run without it."
+              failed=1
+            else
+              echo "$cfg loads (markdownlint exit $rc)"
+            fi
+          done
+          exit "$failed"
       - name: markdownlint
         id: lint
         uses: step-security/action-markdownlint@f43d01d3873bff3c71120dace5ecf7260bebe112 # v0.33.0

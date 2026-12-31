@@ -58,9 +58,12 @@ jobs:
           allowed-endpoints: >
             api.github.com:443
             files.pythonhosted.org:443
+            ghcr.io:443
             github.com:443
             objects.githubusercontent.com:443
+            pkg-containers.githubusercontent.com:443
             pypi.org:443
+            registry.npmjs.org:443
             release-assets.githubusercontent.com:443
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,6 +95,13 @@ jobs:
 
       - name: Unit-test the push reporters
         run: cd .github/scripts && python3 -m unittest test_push_reporters -v
+
+      - name: Unit-test the lint config canaries
+        # Runs each canary's script against fixture configs, and checks the
+        # markdownlint pin against the image the pinned action runs.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: cd .github/scripts && python3 -m unittest test_config_canaries -v
 
       - name: Drift checker dry run
         # Read-only: reads lint.yml's pin and upstream's latest release, reads no
