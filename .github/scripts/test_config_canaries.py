@@ -73,7 +73,8 @@ def _run_steps_in(workdir, job, step_names, tree, path_prefix=None):
         path = pathlib.Path(workdir, rel)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
-    env = dict(os.environ)
+    # The pin test needs GITHUB_TOKEN; the canaries' npm/npx children must not get it.
+    env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_TOKEN", "GH_TOKEN")}
     if path_prefix:
         env["PATH"] = f"{path_prefix}{os.pathsep}{env.get('PATH', '')}"
     output = []
@@ -158,6 +159,33 @@ def stub_dir(testcase, *commands):
     return tmp.name
 
 
+class Credentials(unittest.TestCase):
+    def test_canaries_get_no_github_token(self):
+        # self-lint gives this suite a token for the pin test; the canaries run npm,
+        # npx and third-party package code, which must never see it.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        seen = pathlib.Path(tmp.name, "seen")
+        for command in ("npm", "npx"):
+            path = pathlib.Path(tmp.name, command)
+            path.write_text("#!/bin/sh\necho \"GITHUB_TOKEN=${GITHUB_TOKEN:-unset} GH_TOKEN=${GH_TOKEN:-unset}\""
+                            f" >> '{seen}'\nexit 1\n")
+            path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        sentinel = "canary-token-sentinel"
+        for var in ("GITHUB_TOKEN", "GH_TOKEN"):
+            old = os.environ.get(var)
+            os.environ[var] = sentinel
+            self.addCleanup(lambda v=var, o=old: os.environ.pop(v) if o is None else os.environ.__setitem__(v, o))
+        for job, steps in (("prettier", PRETTIER_STEPS), ("alex", [CANARIES["alex"]]),
+                           ("markdownlint", [CANARIES["markdownlint"]])):
+            with self.subTest(job=job):
+                seen.unlink(missing_ok=True)
+                rc, out = run_steps(job, steps, {".markdownlint.yml": "MD013: false\n"}, path_prefix=tmp.name)
+                self.assertEqual(rc, 1, out)
+                self.assertTrue(seen.exists(), f"the stub was not reached: {out}")
+                self.assertNotIn(sentinel, seen.read_text())
+
+
 class Prettier(unittest.TestCase):
     def run_canary(self, tree, path_prefix=None):
         return run_steps("prettier", PRETTIER_STEPS, tree, path_prefix)
@@ -184,6 +212,12 @@ class Prettier(unittest.TestCase):
 
     def test_prettier_fails_on_override_scoped_to_yml(self):
         cfg = '{"overrides": [{"files": "*.yml", "options": {"parser": "nope"}}]}\n'
+        rc, out = self.run_canary({".prettierrc": cfg})
+        self.assertEqual(rc, 1, out)
+        self.assertIn(DID_NOT_LOAD, out)
+
+    def test_prettier_fails_on_override_scoped_to_yaml(self):
+        cfg = '{"overrides": [{"files": "*.yaml", "options": {"parser": "nope"}}]}\n'
         rc, out = self.run_canary({".prettierrc": cfg})
         self.assertEqual(rc, 1, out)
         self.assertIn(DID_NOT_LOAD, out)
@@ -259,9 +293,13 @@ class Markdownlint(unittest.TestCase):
         self.assertEqual(rc, 0, out)
 
     def test_markdownlint_fails_on_unparseable_config(self):
-        rc, out = self.run_canary({".markdownlint.yml": "MD018: [\n"})
-        self.assertEqual(rc, 1, out)
-        self.assertIn("::error file=.markdownlint.yml::", out)
+        # Every name markdownlint-cli 0.50.0 reads as a project config.
+        for cfg, bad in ((".markdownlint.jsonc", "{\n"), (".markdownlint.json", "{\n"),
+                         (".markdownlint.yaml", "MD018: [\n"), (".markdownlint.yml", "MD018: [\n")):
+            with self.subTest(cfg=cfg):
+                rc, out = self.run_canary({cfg: bad})
+                self.assertEqual(rc, 1, out)
+                self.assertIn(f"::error file={cfg}::", out)
 
     def test_markdownlint_fails_on_missing_extends(self):
         rc, out = self.run_canary({".markdownlint.yml": "extends: nope.json\n"})
@@ -349,9 +387,15 @@ class MarkdownlintPin(unittest.TestCase):
         env = [e for e in config["config"].get("Env", []) if e.startswith("MARKDOWNLINT_CLI_VERSION=")]
         self.assertEqual(len(env), 1, f"image {digest} sets no MARKDOWNLINT_CLI_VERSION")
         version = env[0].split("=", 1)[1].lstrip("v")
-        self.assertIn(f"markdownlint-cli@{version}", run,
-                      f"step-security/action-markdownlint@{sha} runs markdownlint-cli {version}. "
-                      "The action pin moved; update the canary to the same version.")
+        # One version line, used by every npx call: a half-done bump (probe at one
+        # version, loop at another) must not be able to pass this test.
+        pinned = re.findall(r"^\s*v=(\S+)\s*$", run, re.M)
+        self.assertEqual(len(pinned), 1, "the canary must set its markdownlint-cli version once, as v=X.Y.Z")
+        self.assertEqual(re.findall(r"markdownlint-cli@[0-9]", run), [],
+                         "every npx call must use markdownlint-cli@$v, not a literal version")
+        self.assertEqual(pinned[0], version,
+                         f"step-security/action-markdownlint@{sha} runs markdownlint-cli {version}. "
+                         "The action pin moved; update the canary to the same version.")
 
 
 if __name__ == "__main__":
